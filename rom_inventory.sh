@@ -1,25 +1,45 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Usage: ./rom_inventory.sh ~/RetroPie/roms [additional roots...] > inventory.csv
+exec python3 - "$@" <<'PY'
+import csv
+import hashlib
+import os
+import sys
+from pathlib import Path
 
-# rom_inventory.sh: generate a ROM inventory (path,size bytes,sha256) under a given directory.
-# Usage: ./rom_inventory.sh /path/to/roms > inventory.csv
-# Tip: run from Pi after copying ROMs. Redirect output to a file.
 
-ROOT=${1:-.}
+def fail(error):
+    raise error
 
-if [ ! -d "$ROOT" ]; then
-  echo "error: directory not found: $ROOT" >&2
-  exit 1
-fi
 
-echo "path,size_bytes,sha256"
-# Exclude hidden/system junk; adjust --type f filter as needed.
-find "$ROOT" -type f \( ! -name ".DS_Store" ! -path "*/.git/*" \) -print0 | while IFS= read -r -d '' f; do
-  size=$(stat -f%z "$f" 2>/dev/null || stat --printf="%s" "$f")
-  hash=$(sha256sum "$f" 2>/dev/null | awk '{print $1}')
-  # Fallback for systems without sha256sum (macOS):
-  if [ -z "$hash" ]; then
-    hash=$(shasum -a 256 "$f" | awk '{print $1}')
-  fi
-  printf '"%s",%s,%s\n' "$f" "$size" "$hash"
-done
+roots = [Path(arg).resolve(strict=True) for arg in sys.argv[1:] or ["."]]
+# Follow only the four system links at the top level, avoiding recursive loops.
+for root in roots.copy():
+    if not root.is_dir():
+        sys.exit(f"Not a directory: {root}")
+    for name in ("gamecube", "wii", "ps2", "xbox"):
+        link = root / name
+        if link.is_symlink():
+            target = link.resolve(strict=True)
+            if target.is_dir():
+                roots.append(target)
+
+writer = csv.writer(sys.stdout, lineterminator="\n")
+writer.writerow(["path", "size_bytes", "sha256"])
+seen = set()
+for root in roots:
+    for folder, dirs, files in os.walk(root, onerror=fail):
+        if ".git" in dirs:
+            dirs.remove(".git")
+        for name in files:
+            path = Path(folder) / name
+            if name == ".DS_Store" or path in seen or path.is_symlink() or not path.is_file():
+                continue
+            seen.add(path)
+            digest = hashlib.sha256()
+            with path.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            writer.writerow([path, path.stat().st_size, digest.hexdigest()])
+PY
