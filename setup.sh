@@ -48,7 +48,7 @@ ensure_pi_user() {
 ensure_packages() {
   log "Updating apt and installing prerequisites..."
   apt update
-  apt install -y git dialog samba samba-common-bin
+  apt install -y git dialog samba samba-common-bin python3
 }
 
 clone_repo() {
@@ -193,25 +193,32 @@ link_dir() {
 }
 
 render_samba() {
-  # Replace all previous copies of the three installer shares.
-  awk '
-    /^[[:space:]]*\[/ {
-      skip = (tolower($0) ~ /^[[:space:]]*\[[[:space:]]*(roms2?|extra)[[:space:]]*\]/)
-    }
-    !skip { print }
-  ' "$1"
-  local dir
-  for dir in "$ROMS_DIR" "$ROMS2_DIR" "$EXTRA_DIR"; do
-    cat <<EOF
-[${dir##*/}]
-path = $dir
-valid users = $PI_USER
+  python3 - "$1" "$PI_USER" "$ROMS_DIR" "$ROMS2_DIR" "$EXTRA_DIR" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+conf, user, *dirs = sys.argv[1:]
+text = Path(conf).read_text()
+sections = re.split(r"(?m)(?=^[ \t]*\[)", text)
+for directory in dirs:
+    name = Path(directory).name
+    default = f"""[{name}]
+path = {directory}
+valid users = {user}
 guest ok = no
 read only = no
 create mask = 0644
 directory mask = 0755
-EOF
-  done
+"""
+    header = re.compile(r"^\s*\[\s*" + re.escape(name) + r"\s*\]", re.I)
+    matches = [part for part in sections if header.match(part)]
+    if not matches:
+        text += ("" if text.endswith("\n") else "\n") + default
+    elif len(matches) != 1 or matches[0].strip() != default.strip():
+        sys.exit(f"Review conflicting [{name}] in {conf}. Samba configuration unchanged.")
+sys.stdout.write(text)
+PY
 }
 
 setup_samba() (
@@ -245,20 +252,32 @@ EOF
 setup_autostart_es() {
   log "Setting up auto-start EmulationStation for $PI_USER..."
 
-  runuser -u "$PI_USER" -- tee "$PI_HOME/.bash_profile" >/dev/null << 'EOF'
-if [ -n "${SSH_CONNECTION:-}" ]; then
-  return
-fi
-
-if [ "$(tty)" = "/dev/tty1" ]; then
-  if command -v emulationstation >/dev/null 2>&1; then
-    emulationstation
+  runuser -u "$PI_USER" -- bash -s -- "$PI_HOME" <<'PROFILE'
+set -eu
+profile="$1/.bash_profile"
+for name in .bash_profile .bash_login .profile; do
+  if [ -f "$1/$name" ]; then
+    profile="$1/$name"
+    break
+  fi
+done
+if [ -f "$profile" ]; then
+  # Also recognize the previous installer's unmarked launch command.
+  if grep -Eq '^[[:space:]]*(exec +)?emulationstation[[:space:]]*$' "$profile"; then
+    exit 0
+  fi
+  if [ ! -e "$profile.pre-retropie" ]; then
+    cp -p "$profile" "$profile.pre-retropie"
   fi
 fi
-EOF
+cat >> "$profile" <<'BLOCK'
 
-
-
+# RetroPie EmulationStation on tty1
+if [ -z "${SSH_CONNECTION:-}" ] && [ "$(tty)" = "/dev/tty1" ] && command -v emulationstation >/dev/null 2>&1; then
+  emulationstation
+fi
+BLOCK
+PROFILE
   systemctl daemon-reload
 }
 
