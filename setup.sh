@@ -4,7 +4,7 @@ set -euo pipefail
 # setup.sh: Installer for RetroPie on DietPi (Pi 400 target).
 # Usage: bash setup.sh
 # Run as root on DietPi. No ROMs/BIOS are installed. You must add your own.
-# External drive should be mounted at /media/roms, /media/roms2, /media/extra before running.
+# External drive must be mounted at /media/roms, /media/roms2, /media/extra before running.
 
 REPO_URL="https://github.com/pkph8q65rs-spec/retropie-arcade-setup.git"
 INSTALL_DIR="/root/retropie-arcade-setup"
@@ -29,22 +29,17 @@ CUSTOM_ES_UI_MODE="${CUSTOM_ES_UI_MODE:-full}"
 log() { echo "[setup] $*"; }
 
 check_drive() {
-  log "Checking external drive is mounted..."
-  if ! mountpoint -q "$ROMS_DIR"; then
-    echo "ERROR: $ROMS_DIR is not mounted. Please mount your external drive first." >&2
-    echo "Example: mount /dev/sda2 $ROMS_DIR" >&2
-    exit 1
-  fi
-
-  mkdir -p "$ROMS2_DIR" "$EXTRA_DIR"
-  log "External drive found at $ROMS_DIR."
+  local mount
+  for mount in "$ROMS_DIR" "$ROMS2_DIR" "$EXTRA_DIR"; do
+    mountpoint -q "$mount" || { echo "Mount $mount before setup." >&2; exit 1; }
+  done
 }
 
 ensure_pi_user() {
   if ! id "$PI_USER" >/dev/null 2>&1; then
     log "Creating user '$PI_USER'..."
-    useradd -m -s /bin/bash -G sudo,audio,video,input,plugdev,games "$PI_USER"
-    echo "$PI_USER:1234" | chpasswd
+    useradd -m -s /bin/bash -G audio,video,input,plugdev,games "$PI_USER"
+
   else
     log "User '$PI_USER' already exists."
   fi
@@ -53,7 +48,7 @@ ensure_pi_user() {
 ensure_packages() {
   log "Updating apt and installing prerequisites..."
   apt update
-  apt install -y git dialog samba
+  apt install -y git dialog samba samba-common-bin
 }
 
 clone_repo() {
@@ -78,162 +73,164 @@ install_retropie_setup() {
 
 create_dirs() {
   log "Creating ROM/BIOS folders on external drive..."
-  mkdir -p \
-    "$ROMS_DIR/3do" \
-    "$ROMS_DIR/amiga" \
-    "$ROMS_DIR/amiga600" \
-    "$ROMS_DIR/amiga1200" \
-    "$ROMS_DIR/amstradcpc" \
-    "$ROMS_DIR/apple2" \
-    "$ROMS_DIR/apple2gs" \
-    "$ROMS_DIR/arcade" \
-    "$ROMS_DIR/atari800" \
-    "$ROMS_DIR/atari2600" \
-    "$ROMS_DIR/atari5200" \
-    "$ROMS_DIR/atari7800" \
-    "$ROMS_DIR/atarijaguar" \
-    "$ROMS_DIR/atarilynx" \
-    "$ROMS_DIR/atarist" \
-    "$ROMS_DIR/c64" \
-    "$ROMS_DIR/cavestory" \
-    "$ROMS_DIR/coleco" \
-    "$ROMS_DIR/daphne" \
-    "$ROMS_DIR/dreamcast" \
-    "$ROMS_DIR/famicom" \
-    "$ROMS_DIR/fba" \
-    "$ROMS_DIR/fds" \
-    "$ROMS_DIR/gamegear" \
-    "$ROMS_DIR/gb" \
-    "$ROMS_DIR/gba" \
-    "$ROMS_DIR/gbc" \
-    "$ROMS_DIR/genesis" \
-    "$ROMS_DIR/intellivision" \
-    "$ROMS_DIR/mame-advmame" \
-    "$ROMS_DIR/mame-libretro" \
-    "$ROMS_DIR/mame-mame4all" \
-    "$ROMS_DIR/mastersystem" \
-    "$ROMS_DIR/megadrive" \
-    "$ROMS_DIR/megadrive-japan" \
-    "$ROMS_DIR/msx" \
-    "$ROMS_DIR/msx2" \
-    "$ROMS_DIR/n64" \
-    "$ROMS_DIR/n64dd" \
-    "$ROMS_DIR/nds" \
-    "$ROMS_DIR/neogeo" \
-    "$ROMS_DIR/neogeocd" \
-    "$ROMS_DIR/nes" \
-    "$ROMS_DIR/ngp" \
-    "$ROMS_DIR/ngpc" \
-    "$ROMS_DIR/odyssey2" \
-    "$ROMS_DIR/openbor" \
-    "$ROMS_DIR/pc" \
-    "$ROMS_DIR/pc88" \
-    "$ROMS_DIR/pc98" \
-    "$ROMS_DIR/pcengine" \
-    "$ROMS_DIR/pcenginecd" \
-    "$ROMS_DIR/pcfx" \
-    "$ROMS_DIR/pico8" \
-    "$ROMS_DIR/pokemini" \
-    "$ROMS_DIR/ports" \
-    "$ROMS_DIR/ports/doom" \
-    "$ROMS_DIR/psp" \
-    "$ROMS_DIR/psx" \
-    "$ROMS_DIR/residualvm" \
-    "$ROMS_DIR/satellaview" \
-    "$ROMS_DIR/saturn" \
-    "$ROMS_DIR/scummvm" \
-    "$ROMS_DIR/sega32x" \
-    "$ROMS_DIR/segacd" \
-    "$ROMS_DIR/sg-1000" \
-    "$ROMS_DIR/snes" \
-    "$ROMS_DIR/snesmsu1" \
-    "$ROMS_DIR/sufami" \
-    "$ROMS_DIR/supergrafx" \
-    "$ROMS_DIR/tg16" \
-    "$ROMS_DIR/tg-cd" \
-    "$ROMS_DIR/vectrex" \
-    "$ROMS_DIR/videopac" \
-    "$ROMS_DIR/virtualboy" \
-    "$ROMS_DIR/wonderswan" \
-    "$ROMS_DIR/wonderswancolor" \
-    "$ROMS_DIR/x68000" \
-    "$ROMS_DIR/zmachine" \
-    "$ROMS_DIR/zxspectrum" \
-    "$ROMS2_DIR/gamecube" \
-    "$ROMS2_DIR/wii" \
-    "$ROMS2_DIR/ps2" \
-    "$ROMS2_DIR/xbox" \
-    "$RETROPIE_DIR" \
-    "$RETROPIE_DIR/BIOS"
+  local dirs=(
+    "$ROMS_DIR/3do"
+    "$ROMS_DIR/amiga"
+    "$ROMS_DIR/amiga600"
+    "$ROMS_DIR/amiga1200"
+    "$ROMS_DIR/amstradcpc"
+    "$ROMS_DIR/apple2"
+    "$ROMS_DIR/apple2gs"
+    "$ROMS_DIR/arcade"
+    "$ROMS_DIR/atari800"
+    "$ROMS_DIR/atari2600"
+    "$ROMS_DIR/atari5200"
+    "$ROMS_DIR/atari7800"
+    "$ROMS_DIR/atarijaguar"
+    "$ROMS_DIR/atarilynx"
+    "$ROMS_DIR/atarist"
+    "$ROMS_DIR/c64"
+    "$ROMS_DIR/cavestory"
+    "$ROMS_DIR/coleco"
+    "$ROMS_DIR/daphne"
+    "$ROMS_DIR/dreamcast"
+    "$ROMS_DIR/famicom"
+    "$ROMS_DIR/fba"
+    "$ROMS_DIR/fds"
+    "$ROMS_DIR/gamegear"
+    "$ROMS_DIR/gb"
+    "$ROMS_DIR/gba"
+    "$ROMS_DIR/gbc"
+    "$ROMS_DIR/genesis"
+    "$ROMS_DIR/intellivision"
+    "$ROMS_DIR/mame-advmame"
+    "$ROMS_DIR/mame-libretro"
+    "$ROMS_DIR/mame-mame4all"
+    "$ROMS_DIR/mastersystem"
+    "$ROMS_DIR/megadrive"
+    "$ROMS_DIR/megadrive-japan"
+    "$ROMS_DIR/msx"
+    "$ROMS_DIR/msx2"
+    "$ROMS_DIR/n64"
+    "$ROMS_DIR/n64dd"
+    "$ROMS_DIR/nds"
+    "$ROMS_DIR/neogeo"
+    "$ROMS_DIR/neogeocd"
+    "$ROMS_DIR/nes"
+    "$ROMS_DIR/ngp"
+    "$ROMS_DIR/ngpc"
+    "$ROMS_DIR/odyssey2"
+    "$ROMS_DIR/openbor"
+    "$ROMS_DIR/pc"
+    "$ROMS_DIR/pc88"
+    "$ROMS_DIR/pc98"
+    "$ROMS_DIR/pcengine"
+    "$ROMS_DIR/pcenginecd"
+    "$ROMS_DIR/pcfx"
+    "$ROMS_DIR/pico8"
+    "$ROMS_DIR/pokemini"
+    "$ROMS_DIR/ports"
+    "$ROMS_DIR/ports/doom"
+    "$ROMS_DIR/psp"
+    "$ROMS_DIR/psx"
+    "$ROMS_DIR/residualvm"
+    "$ROMS_DIR/satellaview"
+    "$ROMS_DIR/saturn"
+    "$ROMS_DIR/scummvm"
+    "$ROMS_DIR/sega32x"
+    "$ROMS_DIR/segacd"
+    "$ROMS_DIR/sg-1000"
+    "$ROMS_DIR/snes"
+    "$ROMS_DIR/snesmsu1"
+    "$ROMS_DIR/sufami"
+    "$ROMS_DIR/supergrafx"
+    "$ROMS_DIR/tg16"
+    "$ROMS_DIR/tg-cd"
+    "$ROMS_DIR/vectrex"
+    "$ROMS_DIR/videopac"
+    "$ROMS_DIR/virtualboy"
+    "$ROMS_DIR/wonderswan"
+    "$ROMS_DIR/wonderswancolor"
+    "$ROMS_DIR/x68000"
+    "$ROMS_DIR/zmachine"
+    "$ROMS_DIR/zxspectrum"
+    "$ROMS2_DIR/gamecube"
+    "$ROMS2_DIR/wii"
+    "$ROMS2_DIR/ps2"
+    "$ROMS2_DIR/xbox"
+  )
+  mkdir -p "${dirs[@]}"
+  runuser -u "$PI_USER" -- mkdir -p "$RETROPIE_DIR/BIOS"
 
-  log "Linking $RETROPIE_DIR/roms -> $ROMS_DIR ..."
-  mkdir -p "$RETROPIE_DIR"
 
-  if [ -L "$RETROPIE_DIR/roms" ]; then
-    rm -f "$RETROPIE_DIR/roms"
-  elif [ -e "$RETROPIE_DIR/roms" ]; then
-    mv "$RETROPIE_DIR/roms" "$RETROPIE_DIR/roms.bak"
-  fi
-  ln -s "$ROMS_DIR" "$RETROPIE_DIR/roms"
-
-  log "Linking /root/RetroPie/roms -> $ROMS_DIR for admin convenience..."
-  mkdir -p /root/RetroPie
-  if [ -L /root/RetroPie/roms ]; then
-    rm -f /root/RetroPie/roms
-  elif [ -e /root/RetroPie/roms ]; then
-    mv /root/RetroPie/roms /root/RetroPie/roms.bak
-  fi
-  ln -s "$ROMS_DIR" /root/RetroPie/roms
-
-  chown -R "$PI_USER:$PI_USER" "$PI_HOME"
-  chown -R "$PI_USER:$PI_USER" "$RETROPIE_DIR"
-
-  if [ -d "$ROMS_DIR" ]; then
-    chown -R "$PI_USER:$PI_USER" "$ROMS_DIR" || true
-  fi
-  if [ -d "$ROMS2_DIR" ]; then
-    chown -R "$PI_USER:$PI_USER" "$ROMS2_DIR" || true
-  fi
+  local system dir
+  for dir in "$ROMS_DIR" "$ROMS2_DIR" "$EXTRA_DIR" "${dirs[@]}"; do
+    [[ -d "$dir" && ! -L "$dir" ]] || continue
+    if ! runuser -u "$PI_USER" -- test -w "$dir"; then
+      chown "$PI_USER:$PI_USER" "$dir"
+      runuser -u "$PI_USER" -- test -w "$dir" || { echo "Check write permissions on $dir" >&2; exit 1; }
+    fi
+  done
+  for system in gamecube wii ps2 xbox; do
+    link_dir "$ROMS2_DIR/$system" "$ROMS_DIR/$system"
+  done
+  link_dir "$ROMS_DIR" "$RETROPIE_DIR/roms"
 }
 
-setup_samba() {
-  log "Configuring Samba for Mac/PC network access..."
-
-  if ! grep -q "^\[roms\]$" /etc/samba/smb.conf; then
-    cat >> /etc/samba/smb.conf << 'EOF'
-
-[roms]
-path = /media/roms
-browseable = yes
-writeable = yes
-guest ok = yes
-create mask = 0777
-directory mask = 0777
-
-[roms2]
-path = /media/roms2
-browseable = yes
-writeable = yes
-guest ok = yes
-create mask = 0777
-directory mask = 0777
-
-[extra]
-path = /media/extra
-browseable = yes
-writeable = yes
-guest ok = yes
-create mask = 0777
-directory mask = 0777
-EOF
-  else
-    log "Samba shares already present, skipping append."
+link_dir() {
+  local target=$1 dest=$2
+  if [[ -L "$dest" ]]; then
+    [[ "$(readlink "$dest")" != "$target" ]] || return 0
+    unlink "$dest"
+  elif [[ -e "$dest" ]]; then
+    if [[ "$dest" != "$RETROPIE_DIR/roms" || -e "$dest.bak" || -L "$dest.bak" ]]; then
+      echo "Move existing $dest aside before linking to $target." >&2
+      exit 1
+    fi
+    mv "$dest" "$dest.bak"
   fi
+  ln -s "$target" "$dest"
+}
 
+render_samba() {
+  # Replace all previous copies of the three installer shares.
+  awk '
+    /^[[:space:]]*\[/ {
+      skip = (tolower($0) ~ /^[[:space:]]*\[[[:space:]]*(roms2?|extra)[[:space:]]*\]/)
+    }
+    !skip { print }
+  ' "$1"
+  local dir
+  for dir in "$ROMS_DIR" "$ROMS2_DIR" "$EXTRA_DIR"; do
+    cat <<EOF
+[${dir##*/}]
+path = $dir
+valid users = $PI_USER
+guest ok = no
+read only = no
+create mask = 0644
+directory mask = 0755
+EOF
+  done
+}
+
+setup_samba() (
+  local conf=/etc/samba/smb.conf tmp
+  tmp=$(mktemp "$conf.XXXXXX")
+  trap 'rm -f "$tmp"' EXIT
+  render_samba "$conf" > "$tmp"
+  testparm -s "$tmp" >/dev/null
+  if ! pdbedit -L -u "$PI_USER" >/dev/null 2>&1; then
+    log "Choose a Samba password for $PI_USER."
+    smbpasswd -a "$PI_USER"
+  fi
+  if ! cmp -s "$tmp" "$conf"; then
+    cp -p "$conf" "$conf.bak"
+    cat "$tmp" > "$conf"
+  fi
   systemctl enable smbd
   systemctl restart smbd
-  log "Samba configured."
-}
+)
 
 setup_autologin() {
   log "Setting up auto-login for $PI_USER..."
@@ -248,7 +245,7 @@ EOF
 setup_autostart_es() {
   log "Setting up auto-start EmulationStation for $PI_USER..."
 
-  cat > "$PI_HOME/.bash_profile" << 'EOF'
+  runuser -u "$PI_USER" -- tee "$PI_HOME/.bash_profile" >/dev/null << 'EOF'
 if [ -n "${SSH_CONNECTION:-}" ]; then
   return
 fi
@@ -260,9 +257,9 @@ if [ "$(tty)" = "/dev/tty1" ]; then
 fi
 EOF
 
-  chown "$PI_USER:$PI_USER" "$PI_HOME/.bash_profile"
 
-  sed -i '/emulationstation/d' /root/.bashrc 2>/dev/null || true
+
+  systemctl daemon-reload
 }
 
 setup_custom_interface() {
@@ -281,9 +278,9 @@ setup_custom_interface() {
   local es_dir="$PI_HOME/.emulationstation"
   local es_settings="$es_dir/es_settings.cfg"
 
-  mkdir -p "$es_dir"
+  runuser -u "$PI_USER" -- mkdir -p "$es_dir"
 
-  python3 - "$es_settings" "$CUSTOM_ES_THEME" "$CUSTOM_ES_TRANSITION_STYLE" "$CUSTOM_ES_SCREENSAVER_STYLE" "$CUSTOM_ES_UI_MODE" << 'PY'
+  runuser -u "$PI_USER" -- python3 - "$es_settings" "$CUSTOM_ES_THEME" "$CUSTOM_ES_TRANSITION_STYLE" "$CUSTOM_ES_SCREENSAVER_STYLE" "$CUSTOM_ES_UI_MODE" << 'PY'
 import sys
 import xml.etree.ElementTree as ET
 
@@ -311,7 +308,7 @@ set_string("UIMode", ui_mode)
 tree.write(settings_path, encoding="utf-8", xml_declaration=True)
 PY
 
-  chown -R "$PI_USER:$PI_USER" "$es_dir"
+
   log "Custom interface configured (theme=$CUSTOM_ES_THEME, ui_mode=$CUSTOM_ES_UI_MODE)."
 }
 
@@ -337,8 +334,10 @@ main() {
   log "3. Install optional packages you want"
   log "4. Reboot"
   log "5. Pi will auto-login as $PI_USER and launch EmulationStation"
-  log "6. Copy ROMs from Mac via Finder: smb://192.168.1.167"
+  log "6. Copy ROMs from Mac via Finder: smb://$(hostname -I | awk '{print $1}' | grep . || hostname) as $PI_USER"
   log "====================================="
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi
